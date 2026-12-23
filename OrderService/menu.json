@@ -1,0 +1,30 @@
+{
+  "sizes": [
+    { "code": "small", "priceCents": 500 },
+    { "code": "medium", "priceCents": 700 },
+    { "code": "large", "priceCents": 1200 }
+  ],
+  "categories": [
+    { "code": "basic", "rate": 0.08 },
+    { "code": "premium", "rate": 0.11 }
+  ],
+  "toppings": [
+    { "code": "pepperoni", "category": "basic" },
+    { "code": "sausage", "category": "basic" },
+    { "code": "extra cheese", "category": "basic" },
+    { "code": "onions", "category": "basic" },
+    { "code": "black olives", "category": "basic" },
+    { "code": "green peppers", "category": "basic" },
+    { "code": "bacon", "category": "premium" },
+    { "code": "chicken", "category": "premium" },
+    { "code": "garlic", "category": "premium" },
+    { "code": "artichoke hearts", "category": "premium" },
+    { "code": "sun-dried tomatoes", "category": "premium" },
+    { "code": "pineapple", "category": "premium" }
+  ],
+  "promos": [
+    { "code": "ILOVEPIZZA", "rule": "percentOff", "value": 0.10 },
+    { "code": "SAVE5", "rule": "fixedOffOverMinimum", "value": 500, "minimumCents": 2000 }
+  ],
+  "taxRate": 0.065
+}
