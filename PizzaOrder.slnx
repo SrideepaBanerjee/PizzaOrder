@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="OrderBuilder/OrderBuilder.csproj" />
+  <Project Path="OrderService/OrderService.csproj" />
+  <Project Path="PizzaOrder.Tests/PizzaOrder.Tests.csproj" />
+</Solution>
