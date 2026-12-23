@@ -9,8 +9,12 @@ See [`DESIGN.md`](DESIGN.md) for the design, [`TESTING.md`](TESTING.md) for the 
 # Terminal 1: order service and kitchen worker
 dotnet run --project .\OrderService -- --urls http://localhost:5000
 
+For MAC:
+dotnet run --project ./OrderService -- --urls http://localhost:5000
+
 # Terminal 2: order builder
 dotnet run --project .\OrderBuilder
+MAC: dotnet run --project ./OrderBuilder
 
 # Or in one step, from the parent folder (Experiment): build, start the service, open the builder.
 # The service stops when you exit the builder.
