@@ -101,6 +101,24 @@ public class ApiTests
     }
 
     [Fact]
+    public async Task Menu_publishes_the_pizza_cap_and_quotes_over_it_are_rejected()
+    {
+        using var factory = new ServiceFactory();
+        var client = factory.CreateClient();
+        var ten = new { items = new[] { new { size = "small", quantity = 5 }, new { size = "large", quantity = 5 } } };
+        var eleven = new { items = new[] { new { size = "small", quantity = 5 }, new { size = "large", quantity = 6 } } };
+
+        var menu = await client.GetFromJsonAsync<JsonElement>("/menu");
+
+        Assert.Equal(10, menu.GetProperty("maxPizzasPerOrder").GetInt32());
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/quotes", ten)).StatusCode);
+        await AssertProblem(await client.PostAsJsonAsync("/quotes", eleven), HttpStatusCode.BadRequest, "invalid_order");
+        await AssertProblem(await client.SendAsync(Request(HttpMethod.Post, "/orders", new { eleven.items, expectedTotalCents = 5000L },
+            ("Session-Id", "s"), ("Idempotency-Key", "k"))), HttpStatusCode.BadRequest, "invalid_order");
+        Assert.Equal(0, factory.Store.Count);
+    }
+
+    [Fact]
     public async Task Malformed_json_is_a_400_never_a_500()
     {
         using var factory = new ServiceFactory();
@@ -137,7 +155,7 @@ public class ApiTests
         var client = factory.CreateClient();
 
         var orders = await Task.WhenAll(Enumerable.Range(1, 100).Select(i => Submit(client,
-            new { items = new[] { new { size = "small", quantity = i } }, expectedTotalCents = Pricing().Calculate(Order(Pizza("small", i))).TotalCents },
+            new { items = new[] { new { size = "small", quantity = i % 10 + 1 } }, expectedTotalCents = Pricing().Calculate(Order(Pizza("small", i % 10 + 1))).TotalCents },
             session: $"customer-{i}", key: "same-key")));
 
         Assert.Equal(100, orders.Select(o => o.OrderId).Distinct().Count());
@@ -150,7 +168,7 @@ public class ApiTests
     {
         using var factory = new ServiceFactory();
         var client = factory.CreateClient();
-        var drafts = Enumerable.Range(1, 50).Select(i => Order(Pizza(i % 2 == 0 ? "large" : "small", i, "bacon"))).ToArray();
+        var drafts = Enumerable.Range(1, 50).Select(i => Order(Pizza(i % 2 == 0 ? "large" : "small", i % 10 + 1, "bacon"))).ToArray();
 
         var quotes = await Task.WhenAll(drafts.Select(async d => (await (await client.PostAsJsonAsync("/quotes", d)).Content.ReadFromJsonAsync<Quote>())!));
 

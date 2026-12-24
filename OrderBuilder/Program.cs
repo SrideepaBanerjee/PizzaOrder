@@ -12,8 +12,15 @@ using var http = new HttpClient
 var app = new OrderBuilder(http, Console.In, Console.Out);
 await app.RunAsync();
 
-sealed class OrderBuilder(HttpClient http, TextReader input, TextWriter output)
+sealed class OrderBuilder(HttpClient http, TextReader input, TextWriter output, TimeProvider? clock = null)
 {
+    // A session is the window to build and submit one order. The service remembers a retry key for 30 minutes
+    // after the submit (Idempotency:KeyLifetimeMinutes), so the session must not be longer, and nothing is
+    // resent once it has ended. That is what keeps a late retry from creating a duplicate order.
+    private static readonly TimeSpan SessionLimit = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan SessionWarning = TimeSpan.FromMinutes(5);
+
+    private readonly TimeProvider time = clock ?? TimeProvider.System;
     private Menu? menu;
     private OrderInput draft = new([]);
     private Quote? quote;
@@ -22,7 +29,9 @@ sealed class OrderBuilder(HttpClient http, TextReader input, TextWriter output)
     private (string Key, OrderInput Input)? pendingSubmission;
 
     // Identifies this CLI session to the service; retry keys are only matched within the same session.
-    private readonly string sessionId = Guid.NewGuid().ToString();
+    private string sessionId = Guid.NewGuid().ToString();
+    private long sessionStart;
+    private bool sessionWarned;
 
     public async Task RunAsync()
     {
@@ -39,10 +48,13 @@ sealed class OrderBuilder(HttpClient http, TextReader input, TextWriter output)
         output.WriteLine("Welcome to Pizza Order.");
         while (true)
         {
+            EnforceSession();
             ShowMainMenu();
             var choice = Read("Choose an option: ");
             if (choice is null or "0")
                 return;
+            if (EnforceSession())
+                continue;
 
             try
             {
@@ -110,7 +122,7 @@ sealed class OrderBuilder(HttpClient http, TextReader input, TextWriter output)
         else if (lastOrder is not null)
             output.WriteLine($"Last order: {lastOrder.OrderId} ({lastOrder.Status})");
 
-        output.WriteLine("1. Add pizza");
+        output.WriteLine($"1. Add pizza (up to {menu!.MaxPizzasPerOrder} pizzas per order)");
         output.WriteLine("2. Edit a pizza");
         output.WriteLine("3. Remove a pizza");
         output.WriteLine("4. View order");
@@ -130,12 +142,60 @@ sealed class OrderBuilder(HttpClient http, TextReader input, TextWriter output)
         editingOrder = false;
     }
 
+    private bool HasWork => draft.Items is { Length: > 0 } || pendingSubmission is not null;
+
+    private void StartSession()
+    {
+        sessionId = Guid.NewGuid().ToString();
+        sessionStart = time.GetTimestamp();
+        sessionWarned = false;
+    }
+
+    // The clock only runs while there is a draft or an unconfirmed submit; an idle builder starts a fresh
+    // session on its next input. Returns true when the session ended and the draft was cleared.
+    private bool EnforceSession()
+    {
+        if (!HasWork)
+        {
+            StartSession();
+            return false;
+        }
+
+        var remaining = SessionLimit - time.GetElapsedTime(sessionStart);
+        if (remaining <= TimeSpan.Zero)
+        {
+            output.WriteLine();
+            output.WriteLine(editingOrder
+                ? "Your 30-minute session ended, so the unsaved edit was discarded. The saved order is unchanged."
+                : "Your 30-minute session ended, so the draft was cleared. Start a new order any time.");
+            if (pendingSubmission is not null)
+                output.WriteLine("The last submission could not be confirmed and will not be resent.");
+            ResetDraft();
+            pendingSubmission = null;
+            StartSession();
+            return true;
+        }
+
+        if (remaining <= SessionWarning && !sessionWarned)
+        {
+            sessionWarned = true;
+            output.WriteLine($"Your session ends in {Math.Ceiling(remaining.TotalMinutes)} min. Place your order before then or the draft will be cleared.");
+        }
+        return false;
+    }
+
     private async Task AddPizzaAsync()
     {
+        var room = menu!.MaxPizzasPerOrder - draft.Items!.Sum(x => x.Quantity);
+        if (room <= 0)
+        {
+            output.WriteLine($"An order can have at most {menu.MaxPizzasPerOrder} pizzas in total. Edit or remove a pizza first.");
+            return;
+        }
         var size = await ChooseSizeAsync();
         if (size is null)
             return;
-        var quantity = ReadQuantity(1);
+        var quantity = ReadQuantity(1, room);
         if (quantity is null)
             return;
         var toppings = ChooseToppings([]);
@@ -181,7 +241,7 @@ sealed class OrderBuilder(HttpClient http, TextReader input, TextWriter output)
                     changed = item with { Size = size };
                     break;
                 case "2":
-                    var quantity = ReadQuantity(item.Quantity);
+                    var quantity = ReadQuantity(item.Quantity, menu!.MaxPizzasPerOrder - items.Sum(x => x.Quantity) + item.Quantity);
                     if (quantity is null)
                         continue;
                     changed = item with { Quantity = quantity.Value };
@@ -244,7 +304,7 @@ sealed class OrderBuilder(HttpClient http, TextReader input, TextWriter output)
         }
     }
 
-    private int? ReadQuantity(int current)
+    private int? ReadQuantity(int current, int limit)
     {
         while (true)
         {
@@ -253,9 +313,12 @@ sealed class OrderBuilder(HttpClient http, TextReader input, TextWriter output)
                 return null;
             if (answer.Length == 0)
                 return current;
-            if (int.TryParse(answer, NumberStyles.None, CultureInfo.InvariantCulture, out var quantity) && quantity > 0)
+            if (!int.TryParse(answer, NumberStyles.None, CultureInfo.InvariantCulture, out var quantity) || quantity <= 0)
+                output.WriteLine("Enter a positive whole number.");
+            else if (quantity > limit)
+                output.WriteLine($"An order can have at most {menu!.MaxPizzasPerOrder} pizzas in total; choose 1 to {limit}.");
+            else
                 return quantity;
-            output.WriteLine("Enter a positive whole number.");
         }
     }
 
@@ -351,6 +414,9 @@ sealed class OrderBuilder(HttpClient http, TextReader input, TextWriter output)
             if (!Confirm("Retry placing this same order?"))
                 return;
         }
+
+        if (EnforceSession())
+            return;
 
         pendingSubmission ??= (Guid.NewGuid().ToString(), ConfirmedInput());
         try

@@ -51,6 +51,8 @@ sealed class Pricing(Menu menu, IEnumerable<IPromoRule> promoRules)
         problems.AddRange(menu.Promos.Where(p => p.Value < 0).Select(p => $"promo '{p.Code}' has a negative value"));
         if (menu.TaxRate < 0)
             problems.Add("tax rate is negative");
+        if (menu.MaxPizzasPerOrder <= 0)
+            problems.Add("maxPizzasPerOrder must be positive");
         if (problems.Count > 0)
             throw new InvalidOperationException("Invalid menu.json: " + string.Join("; ", problems) + ".");
     }
@@ -74,10 +76,14 @@ sealed class Pricing(Menu menu, IEnumerable<IPromoRule> promoRules)
     {
         var lines = new List<LinePrice>();
         var descriptions = new List<string>();
+        long pizzas = 0;
         foreach (var item in items)
         {
             if (item is null || item.Quantity <= 0)
                 throw new OrderError(400, "invalid_order", "Each item needs a positive whole-number quantity.");
+            pizzas += item.Quantity;
+            if (pizzas > menu.MaxPizzasPerOrder)
+                throw new OrderError(400, "invalid_order", $"An order can have at most {menu.MaxPizzasPerOrder} pizzas in total.");
             if (!sizes.TryGetValue(item.Size?.Trim() ?? "", out var size))
                 throw new OrderError(400, "invalid_order", $"Unknown size: '{item.Size}'.");
             if (item.Toppings is { Length: > MaxToppingPortions })

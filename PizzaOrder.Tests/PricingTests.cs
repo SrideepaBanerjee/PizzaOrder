@@ -79,6 +79,19 @@ public class PricingTests
         Assert.Equal(500 + 5 * 40, quote.SubtotalCents);
     }
 
+    [Fact]
+    public void Ten_pizzas_across_lines_are_accepted_and_the_cap_comes_from_the_menu_data()
+    {
+        var ten = Pricing().Calculate(Order(Pizza("small", 4), Pizza("large", 6)));
+        var smallMenu = ShippedMenu with { MaxPizzasPerOrder = 2 };
+
+        Assert.Equal(10, ShippedMenu.MaxPizzasPerOrder);
+        Assert.Equal(4 * 500 + 6 * 1200, ten.SubtotalCents);
+        Pricing(smallMenu).Calculate(Order(Pizza("small", 2)));
+        var error = Assert.Throws<OrderError>(() => Pricing(smallMenu).Calculate(Order(Pizza("small"), Pizza("medium"), Pizza("large"))));
+        Assert.Contains("at most 2 pizzas", error.Message);
+    }
+
     public static TheoryData<string, OrderInput, string> InvalidOrders() => new()
     {
         { "no items", Order(), "invalid_order" },
@@ -88,6 +101,8 @@ public class PricingTests
         { "unknown size", Order(Pizza("jumbo")), "invalid_order" },
         { "unknown topping", Order(Pizza("small", 1, "anchovies")), "invalid_order" },
         { "6 topping portions", Order(Pizza("small", 1, "onions", "onions", "onions", "onions", "onions", "bacon")), "invalid_order" },
+        { "11 pizzas across lines", Order(Pizza("small", 6), Pizza("large", 5)), "invalid_order" },
+        { "huge quantities", Order(Pizza("small", int.MaxValue), Pizza("large", int.MaxValue)), "invalid_order" },
         { "amount too large", Order(Pizza("small")) with { Tip = new("fixed", 100_000_000_000_000_000m) }, "invalid_order" },
         { "negative fixed tip", Order(Pizza("small")) with { Tip = new("fixed", -1) }, "invalid_tip" },
         { "negative percent tip", Order(Pizza("small")) with { Tip = new("percent", -5) }, "invalid_tip" },
@@ -116,7 +131,7 @@ public class PricingTests
         {
             var items = Enumerable.Range(0, random.Next(1, 4)).Select(_ => Pizza(
                 ShippedMenu.Sizes[random.Next(ShippedMenu.Sizes.Length)].Code,
-                random.Next(1, 6),
+                random.Next(1, 4),
                 Enumerable.Range(0, random.Next(0, 6)).Select(_ => ShippedMenu.Toppings[random.Next(ShippedMenu.Toppings.Length)].Code).ToArray()))
                 .ToArray();
             Tip? tip = random.Next(3) switch
@@ -165,6 +180,7 @@ public class PricingTests
             Sizes = [new Size("small", 0), .. ShippedMenu.Sizes.Skip(1)],
             Toppings = [new Topping("pepperoni", "deluxe"), .. ShippedMenu.Toppings.Skip(1)],
             Promos = [new Promo("ILOVEPIZZA", "bogus", 0.10m), .. ShippedMenu.Promos.Skip(1)],
+            MaxPizzasPerOrder = 0,
         };
 
         var error = Assert.Throws<InvalidOperationException>(() => Pricing(menu).Validate());
@@ -172,5 +188,6 @@ public class PricingTests
         Assert.Contains("size 'small' needs a positive price", error.Message);
         Assert.Contains("topping 'pepperoni' uses unknown category 'deluxe'", error.Message);
         Assert.Contains("promo 'ILOVEPIZZA' uses unknown rule 'bogus'", error.Message);
+        Assert.Contains("maxPizzasPerOrder must be positive", error.Message);
     }
 }

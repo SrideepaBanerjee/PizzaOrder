@@ -4,7 +4,7 @@ public record Size(string Code, long PriceCents);
 public record ToppingCategory(string Code, decimal Rate);
 public record Topping(string Code, string Category);
 public record Promo(string Code, string Rule, decimal Value, long? MinimumCents = null);
-public record Menu(Size[] Sizes, ToppingCategory[] Categories, Topping[] Toppings, Promo[] Promos, decimal TaxRate);
+public record Menu(Size[] Sizes, ToppingCategory[] Categories, Topping[] Toppings, Promo[] Promos, decimal TaxRate, int MaxPizzasPerOrder);
 
 public record LineItem(string Size, int Quantity, string[]? Toppings = null);
 public record Tip(string Mode, decimal Value);
