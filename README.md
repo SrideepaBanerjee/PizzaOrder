@@ -7,6 +7,8 @@ GitHub Repo Link: https://github.com/SrideepaBanerjee/PizzaOrder
 See [`DESIGN.md`](DESIGN.md) for the design, [`TESTING.md`](TESTING.md) for the test strategy, and
 [`IMPROVEMENTS.md`](IMPROVEMENTS.md) for changes made along the way, [`VALIDATION.md`](VALIDATION.md) is a one-page checklist of what was verified.
 
+Use the [`seed.ps1`](seed.ps1) PowerShell script to directly run the project or use the below steps.
+
 ## Run it (.NET 10 SDK)
 ```powershell
 # Terminal 1: order service and kitchen worker
