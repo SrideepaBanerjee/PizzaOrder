@@ -27,3 +27,4 @@ The exercise leaves some things open or doesn't mention them. This lists what we
 | Timeout recovery | After an uncertain submit, the CLI keeps the order and retry key; retrying resends the same request. | No duplicate if the service got the order but the response was lost. |
 | 30-minute session | A session lasts 30 minutes, with a warning 5 minutes before it ends. After that the draft is cleared, a new session starts, and an unconfirmed submit is never resent. | A late retry can't hit an expired retry key and create a duplicate order. |
 | Follow-up | Remembers the last order ID for status, edit, cancel or load. | Saves copying IDs. |
+| Single session- single Order limit| Limit one order per session and update the menu choices | Customer session should allow one order | 
