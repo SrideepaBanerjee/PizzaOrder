@@ -98,6 +98,7 @@ Each row is a place the requirements were open, and what I decided. Reasons and 
 | Saving the draft and retry key to disk | A builder crash during a submit can leave an unknown order. |
 | Automatic reload after a stale update (412) | The customer reloads the order through Manage orders. |
 | Several kitchen workers | One worker. |
+| Pizza Builder UI| The builder for order creating and tracking are in cli for time constraint; simple UI would be next followup.|
 | More tests | See the not-covered list at the end of the Tests section. |
 ## Tests: which invariants are covered and why
 The tests target the rules that, if broken, would cost the customer money, create duplicate orders, or let an order change after the kitchen has started it.
