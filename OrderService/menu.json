@@ -26,5 +26,6 @@
     { "code": "ILOVEPIZZA", "rule": "percentOff", "value": 0.10 },
     { "code": "SAVE5", "rule": "fixedOffOverMinimum", "value": 500, "minimumCents": 2000 }
   ],
-  "taxRate": 0.065
+  "taxRate": 0.065,
+  "maxPizzasPerOrder": 10
 }

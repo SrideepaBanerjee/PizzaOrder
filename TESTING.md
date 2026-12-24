@@ -41,7 +41,7 @@ The goal is to prove the core invariants of the order builder and order service 
 - **Dependencies:** none. Everything runs in memory with no network or database.
 
 ## 3. Invariants (the README deliverable)
-These are the rules the system must never break. **Status** shows what the automated suite (`PizzaOrder.Tests`, 72 tests) covers today.
+These are the rules the system must never break. **Status** shows what the automated suite (`PizzaOrder.Tests`, 80 tests) covers today.
 
 | ID | Invariant | Why it matters | Status | Tests |
 |---|---|---|---|---|
@@ -51,10 +51,11 @@ These are the rules the system must never break. **Status** shows what the autom
 | I4 | **Only `NotStarted` orders can be updated or cancelled.** | Stated requirement | ✅ Automated | `OrderStoreTests` (update/cancel after start, update after cancel) |
 | I5 | **Status only moves forward through allowed transitions.** End states never change, and a cancelled order never reaches the kitchen. | A defensible order lifecycle | ✅ Automated | `OrderStoreTests.Kitchen_moves_orders_forward_only…`, `A_cancelled_order_never…`, `ApiTests.The_kitchen_worker…` |
 | I6 | **When a cancel or edit races the kitchen's "start", exactly one wins.** | Race that the requirement calls out | ✅ Automated | `OrderStoreTests` cancel-vs-start and edit-vs-start races (500 runs each) |
-| I7 | **A retried submit never creates a duplicate.** Within the same session and key it returns the order's current state. | Retries must be safe on an unreliable network | ✅ Automated | `OrderStoreTests` (retry, 20 parallel submits), `ApiTests.Retried_submit…`, `CliTests.A_lost_submit_response…` |
+| I7 | **A retried submit never creates a duplicate.** Within the same session and key it returns the order's current state; the builder never resends after its 30-minute session ends, so it can't reach an expired key. | Retries must be safe on an unreliable network | ✅ Automated | `OrderStoreTests` (retry, 20 parallel submits), `ApiTests.Retried_submit…`, `CliTests.A_lost_submit_response…`, `An_unconfirmed_submit_is_never_resent…` |
 | I8 | **No lost updates:** an update with an out-of-date version is rejected with 412. | Safe concurrent edits | ✅ Automated | `OrderStoreTests` (stale version, two parallel updates) |
-| I9 | **Invalid input is never priced or saved.** It always gets a clear error with a `code` and never a 500. | Clear errors are a requirement | ✅ Automated | `PricingTests.Invalid_input…` (14 cases), `ApiTests.Every_error_code…`, `Malformed_json…`, `CliTests.Invalid_input…` |
+| I9 | **Invalid input is never priced or saved.** It always gets a clear error with a `code` and never a 500. | Clear errors are a requirement | ✅ Automated | `PricingTests.Invalid_input…` (16 cases), `ApiTests.Every_error_code…`, `Malformed_json…`, `CliTests.Invalid_input…` |
 | I10 | **At most 5 topping portions per pizza**, each portion charged. | Business rule (DESIGN assumption 6) | ✅ Automated | `PricingTests` (5 accepted, 6 rejected), `CliTests.Invalid_input…` |
+| I10b | **At most 10 pizzas per order** (total quantity), published in `GET /menu` (`maxPizzasPerOrder`) and shown on the CLI main menu. | Business rule (DESIGN assumption 9) | ✅ Automated | `PricingTests.Ten_pizzas_across_lines…`, `Invalid_input…` ("11 pizzas across lines", "huge quantities"), `Bad_menu_fails_validation…`, `ApiTests.Menu_publishes_the_pizza_cap…`, `CliTests.The_menu_shows_the_pizza_cap…` |
 | I11 | **The kitchen is first in, first out.** Editing an order doesn't reset its timer or move it in the queue. | Kitchen realism (DESIGN assumption 7) | ✅ Automated | `OrderStoreTests.Kitchen_starts_orders_first_in_first_out`, `Editing_an_order_keeps…` |
 | I12 | **Sessions are isolated.** Retry keys are scoped to the session and expire after 30 minutes; parallel customers never mix. | Many customers at once | ✅ Automated | `OrderStoreTests` (session scope, expiry), `ApiTests` (100 customers, parallel quotes) |
 | I13 | **Menu changes are data only**, and a bad menu stops the service at startup. | Extensibility requirement | ✅ Automated | `PricingTests.New_size_topping_and_promo…`, `Bad_menu_fails_validation…` |
@@ -100,7 +101,7 @@ Amounts are in cents.
 ### 5.2 Validation and errors (API): one row per error code
 | Code | Status | Triggers to test | Pri |
 |---|---|---|---|
-| `invalid_order` | 400 | No items; quantity 0 or less; unknown size or topping; 6 topping portions; amount too large | P0 |
+| `invalid_order` | 400 | No items; more than 10 pizzas in total; quantity 0 or less; unknown size or topping; 6 topping portions; amount too large | P0 |
 | `invalid_tip` | 400 | Negative tip; fixed tip with fractions of a cent (3.555); unknown tip mode | P0 |
 | `unknown_promo` | 400 | Unknown or combined code | P0 |
 | `missing_session_id` / `missing_idempotency_key` / `missing_expected_total` | 400 | The header or field is missing or blank | P0 |
@@ -134,6 +135,7 @@ Amounts are in cents.
 |---|---|---|---|
 | C-1 | Add a pizza through the numbered prompts | Line added; the live total equals the server quote | P0 |
 | C-2 | Invalid input at each prompt (size, quantity, toppings, more than 5 toppings) | Clear message and the prompt repeats; draft unchanged | P0 |
+| C-2b | Quantity or an added pizza takes the order past 10 pizzas in total | The main menu shows "up to 10 pizzas per order"; the CLI asks for a smaller quantity, or refuses to add when full | P0 |
 | C-3 | Edit size, quantity or toppings; remove a pizza with confirmation | Only that change is applied; total updated | P0 |
 | C-4 | Promo step: valid, unknown, not eligible, Enter keeps, `none` removes | Discount shown or a clear message; an ineligible code isn't applied | P0 |
 | C-5 | Tip step: none, 15%, 20%, custom amount or percent, invalid custom value | Total matches the quote; invalid input asks again | P0 |
@@ -143,6 +145,8 @@ Amounts are in cents.
 | C-9 | Follow-up: status of the last order, load to edit (NotStarted only), cancel | Correct status and messages; asks before discarding a draft | P1 |
 | C-10 | Service down at startup or in the middle of a session | Clear error; draft kept; works again once the service is back | P1 |
 | C-11 | Submit times out, then the customer retries | Pending state blocks other actions; the retry uses the same session and key; exactly one order | P0 |
+| C-11b | Submit times out, then the customer retries after the 30-minute session | Nothing is resent; the draft and key are dropped with an "unconfirmed" message; still one order | P0 |
+| C-11c | Session warning and expiry: draft is intact until 30 minutes, with one warning at 5 minutes left | Draft cleared at expiry; placing an order after expiry sends nothing; a new session then works | P1 |
 | C-12 | Server returns `price_changed` | Quote refreshed and shown; the customer confirms again | P1 |
 
 ### 5.5 End-to-end journeys
@@ -180,7 +184,7 @@ All prerequisites are done:
 | `PricingTests.cs` | Unit (white box) | Exact pricing, promos, tips, validation codes, 5-topping limit, random property test, data-only menu changes, menu validation |
 | `OrderStoreTests.cs` | Unit (white box) + concurrency | Submit, retries, session keys and expiry, update/cancel rules, lifecycle, FIFO, races, parallel submits and updates |
 | `ApiTests.cs` | API integration | Every error code over HTTP, total shown = total charged, kitchen worker wiring, 100 parallel customers, parallel quotes |
-| `CliTests.cs` | CLI | Guided checkout, invalid input, promos, back navigation, cancel edit, save edit, lost-response retry, service down |
+| `CliTests.cs` | CLI | Guided checkout, invalid input, promos, back navigation, cancel edit, save edit, lost-response retry, session expiry and warning, service down |
 
 Run everything with `dotnet test` from the repo root (about 3 seconds).
 

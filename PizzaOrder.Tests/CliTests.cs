@@ -1,5 +1,6 @@
 extern alias cli;
 
+using Microsoft.Extensions.Time.Testing;
 using static PizzaOrder.Tests.TestData;
 using CliBuilder = cli::OrderBuilder;
 
@@ -17,6 +18,26 @@ public class CliTests
         return output.ToString();
     }
 
+    // Like Run, but the CLI shares the service's fake clock and a "@N" script entry makes the customer wait N minutes.
+    private static async Task<string> RunTimed(ServiceFactory factory, HttpClient client, params string[] script)
+    {
+        var output = new StringWriter();
+        await new CliBuilder(client, new TimedScript(factory.Clock, script), output, factory.Clock).RunAsync();
+        return output.ToString();
+    }
+
+    private sealed class TimedScript(FakeTimeProvider clock, IEnumerable<string> script) : TextReader
+    {
+        private readonly Queue<string> lines = new(script);
+
+        public override string? ReadLine()
+        {
+            while (lines.TryPeek(out var next) && next.StartsWith('@'))
+                clock.Advance(TimeSpan.FromMinutes(int.Parse(lines.Dequeue()[1..])));
+            return lines.TryDequeue(out var line) ? line : null;
+        }
+    }
+
     [Fact]
     public async Task Guided_checkout_charges_exactly_the_total_shown()
     {
@@ -29,6 +50,21 @@ public class CliTests
         Assert.Equal(1, factory.Store.Count);
         var id = Guid.Parse(output.Split("Order placed.")[1].Trim()[..36]);
         Assert.Equal(2862, factory.Store.Get(id).Quote.TotalCents);
+    }
+
+    [Fact]
+    public async Task The_menu_shows_the_pizza_cap_and_quantity_past_it_is_refused()
+    {
+        using var factory = new ServiceFactory();
+
+        // Add 6, then try 5 more (refused, asks again), add 4, then try to add an 11th pizza.
+        var output = await Run(factory.CreateClient(), "1", "1", "6", "", "1", "1", "5", "4", "", "1", "0");
+
+        Assert.Contains("1. Add pizza (up to 10 pizzas per order)", output);
+        Assert.Contains("choose 1 to 4", output);
+        Assert.Contains("An order can have at most 10 pizzas in total. Edit or remove a pizza first.", output);
+        Assert.Equal(2, output.Split("Pizza sizes:").Length - 1);
+        Assert.Equal(0, factory.Store.Count);
     }
 
     [Fact]
@@ -121,6 +157,57 @@ public class CliTests
         Assert.Equal(2, lossy.Submits.Count);
         Assert.Single(lossy.Submits.Distinct());
         Assert.Equal(1, factory.Store.Count);
+    }
+
+    [Fact]
+    public async Task An_unconfirmed_submit_is_never_resent_after_the_session_ends()
+    {
+        using var factory = new ServiceFactory();
+        var lossy = new LoseFirstSubmitResponse();
+
+        var output = await RunTimed(factory, factory.CreateDefaultClient(lossy),
+            "1", "1", "", "4",
+            "5", "", "", "1",
+            "@31", "5", "y", "0");
+
+        Assert.Equal(1, factory.Store.Count);
+        Assert.Single(lossy.Submits);
+        Assert.Contains("Retry checkout to resend the same order", output);
+        Assert.Contains("The last submission could not be confirmed and will not be resent.", output);
+        Assert.DoesNotContain("Order placed.", output);
+    }
+
+    [Fact]
+    public async Task The_session_warns_five_minutes_before_it_ends_then_clears_the_draft()
+    {
+        using var factory = new ServiceFactory();
+
+        var output = await RunTimed(factory, factory.CreateClient(),
+            "1", "1", "", "4",
+            "@26", "4",
+            "@5", "4", "4", "0");
+
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(output, "Your session ends in 4 min\\."));
+        Assert.Contains("Subtotal", output.Split("Your 30-minute session ended")[0]);
+        Assert.Contains("Your 30-minute session ended, so the draft was cleared.", output);
+        Assert.Contains("No pizzas in this order. Total: $0.00", output.Split("Your 30-minute session ended")[1]);
+        Assert.Equal(0, factory.Store.Count);
+    }
+
+    [Fact]
+    public async Task Placing_the_order_after_the_session_ended_sends_nothing_and_a_new_session_works()
+    {
+        using var factory = new ServiceFactory();
+
+        var output = await RunTimed(factory, factory.CreateClient(),
+            "1", "1", "", "4",
+            "5", "", "", "@31", "1",
+            "1", "1", "", "4",
+            "5", "", "", "1", "0");
+
+        Assert.Contains("Your 30-minute session ended, so the draft was cleared.", output);
+        Assert.Equal(1, factory.Store.Count);
+        Assert.Contains("Order placed.", output);
     }
 
     [Fact]
