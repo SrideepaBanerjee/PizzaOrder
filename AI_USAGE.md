@@ -20,7 +20,9 @@ I used **GitHub Copilot CLI** (Claude models) as a pair programmer for this exer
 - **A heavier first design.** I rejected it for the simple scoped one above, and told the AI not to invent requirements.
 - **Error codes.** The first version used 409 for a changed total. I corrected it to 422 and added codes for each error.
 - **Build setup.** A parent OneDrive `Directory.Build.props` broke the build; the fix was an empty local one.
+- **Multi-Model Review** After the initial setup and functionality testing, I used high reasoning level for end-to-end secondary review to find gaps and issues. This helped find some gaps in documentation and identify the helpful order cap feature to limit size of orders.
 
 ## Invariant I verified myself
 - The total shown equals the total charged. For example, a large pizza with pepperoni and bacon, 15% tip and ILOVEPIZZA comes to $15.62: subtotal $14.28, discount $1.43, tax 6.5% of $12.85 = $0.84, tip 15% of $12.85 = $1.93. I compared the builder's displayed total with the stored order total from the service.
 - End to end validation and running client service edge cases and running parallel clients.
+- After the end-to-end validations, I found that we missed to cover the check for limiting one order per session and that customers could continue to create new orders while the previous order was in progress. Limiting one order per client session should have been implemented 
